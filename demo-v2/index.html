@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Minerva Demo v2 - ホーム</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="sf-header">
+  <a href="index.html" class="logo">⚡ Minerva CRM<span class="badge-v2">v2</span></a>
+  <nav>
+    <a href="index.html" class="active">ホーム</a>
+    <a href="accounts.html">取引先一覧</a>
+    <a href="pipeline.html">ブランド別パイプライン</a>
+    <a href="screen_list.html">設計メモ</a>
+  </nav>
+</header>
+
+<div class="sf-page">
+  <div class="page-header">
+    <div>
+      <div class="page-title">📊 ホームダッシュボード</div>
+      <div class="page-subtitle">議事録（2026-05-13）反映版：リード廃止／ブランド別商談で一元管理</div>
+    </div>
+  </div>
+
+  <div class="highlight-box info">
+    <div class="label">新方針サマリ</div>
+    <div style="margin-top:6px;font-size:13px;line-height:1.6">
+      ✅ <b>「リード」オブジェクトは使わず、全て「商談」で管理</b>。1取引先に Record Type 別の商談がぶら下がる。<br>
+      ✅ <b>ブランド ＝ Salesforce の Record Type</b>。各 RT が固有の Sales Process（フェーズ＋確度）とページレイアウトを持つ。<br>
+      ✅ メールアドレスを識別キーとして名寄せ。Elme→スプレッドシート→Salesforce自動連携。<br>
+      ✅ 営業を経ない購入は「購入実績」として商談と分離。取引先にランク（A〜D）を付与。
+    </div>
+  </div>
+
+  <div class="metrics-row" id="metrics"></div>
+
+  <div class="two-col">
+    <div>
+      <div class="sf-card">
+        <div class="sf-card-header">
+          <span class="sf-card-title">📋 ブランド別 進行中商談</span>
+          <a href="pipeline.html" class="btn btn-secondary btn-sm">パイプライン全体へ</a>
+        </div>
+        <div class="sf-card-body" style="padding:0">
+          <table class="sf-table" id="opp-table"></table>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sf-card">
+        <div class="sf-card-header">
+          <span class="sf-card-title">🛒 直近の購入実績</span>
+        </div>
+        <div class="sf-card-body" style="padding:0">
+          <table class="sf-table" id="purchase-table"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sf-card">
+    <div class="sf-card-header">
+      <span class="sf-card-title">🏷️ Record Type 別 Sales Process（RTごとに固有のフェーズ列）</span>
+      <span class="muted">Salesforce で RT を切り替えるとフェーズの選択肢が切り替わる挙動を再現</span>
+    </div>
+    <div class="sf-card-body" id="rt-heatmaps"></div>
+  </div>
+</div>
+
+<button class="reset-btn" onclick="resetData(); location.reload();">🔄 データリセット</button>
+
+<script src="data.js"></script>
+<script>
+  const data = getData();
+
+  // ---- Metrics ----
+  const totalAccounts = data.accounts.length;
+  const openOpps = data.opportunities.filter(o => phaseInfo(o.phase).stage !== 'closed');
+  const wonOpps  = data.opportunities.filter(o => phaseInfo(o.phase).outcome === 'won');
+  const purchases = data.purchases.length;
+  const dupes = new Set();
+  data.accounts.forEach(a => {
+    const m = findDuplicatesByEmail(a.email, a.id);
+    if (m.length > 0) dupes.add(a.email);
+  });
+
+  document.getElementById('metrics').innerHTML = `
+    <div class="metric-card">
+      <div class="metric-label">取引先</div>
+      <div class="metric-value">${totalAccounts}</div>
+      <div class="metric-sub">件（B2C+B2B合計）</div>
+    </div>
+    <div class="metric-card orange">
+      <div class="metric-label">進行中商談</div>
+      <div class="metric-value">${openOpps.length}</div>
+      <div class="metric-sub">件 / 全${data.opportunities.length}件</div>
+    </div>
+    <div class="metric-card green">
+      <div class="metric-label">受注</div>
+      <div class="metric-value">${wonOpps.length}</div>
+      <div class="metric-sub">件</div>
+    </div>
+    <div class="metric-card purple">
+      <div class="metric-label">購入実績</div>
+      <div class="metric-value">${purchases}</div>
+      <div class="metric-sub">件（営業外含む）</div>
+    </div>
+    <div class="metric-card red">
+      <div class="metric-label">メアド重複疑い</div>
+      <div class="metric-value">${dupes.size}</div>
+      <div class="metric-sub">件（要名寄せ）</div>
+    </div>
+  `;
+
+  // ---- 商談一覧（オープン中のみ） ----
+  const openSorted = openOpps.slice().sort((a,b) => phaseInfo(b.phase).probability - phaseInfo(a.phase).probability);
+  document.getElementById('opp-table').innerHTML = `
+    <thead>
+      <tr>
+        <th>ブランド</th>
+        <th>取引先</th>
+        <th>フェーズ</th>
+        <th>金額</th>
+        <th>次アクション</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${openSorted.map(o => {
+        const acc = getAccount(o.accountId);
+        return `<tr>
+          <td>${brandBadge(o.brand)} ${rtBadgeShort(o.recordTypeId)}</td>
+          <td><a href="account.html?id=${acc.id}">${acc.name}</a> ${typeBadge(acc.type)}</td>
+          <td>${phaseBadge(o.phase)}</td>
+          <td class="amount">${fmtYen(o.amount)}</td>
+          <td style="font-size:12px">${o.nextActionNote}<br><span class="muted">${formatDate(o.nextActionAt)}</span></td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  `;
+
+  // ---- 購入実績 ----
+  const recentPur = data.purchases.slice().sort((a,b) => b.purchasedAt.localeCompare(a.purchasedAt));
+  document.getElementById('purchase-table').innerHTML = `
+    <thead>
+      <tr><th>取引先</th><th>ブランド</th><th>金額</th></tr>
+    </thead>
+    <tbody>
+      ${recentPur.map(p => {
+        const acc = getAccount(p.accountId);
+        return `<tr>
+          <td style="font-size:12px"><a href="account.html?id=${acc.id}">${acc.name}</a><br><span class="muted">${p.product}</span></td>
+          <td>${brandBadge(p.brand)}</td>
+          <td class="amount">${fmtYen(p.amount)}</td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  `;
+
+  // ---- Record Type 別 Sales Process マップ ----
+  const rtHeatmapsHTML = Object.entries(RECORD_TYPES).map(([rtId, rt]) => {
+    const oppsInRt = data.opportunities.filter(o => o.recordTypeId === rtId);
+    const cells = rt.salesProcess.map(p => {
+      const n = oppsInRt.filter(o => o.phase === p.name).length;
+      let bg = '#fff', fg = '#ccc', weight = 400;
+      if (n > 0) {
+        fg = '#fff'; weight = 700;
+        if (p.outcome === 'won') bg = '#2e844a';
+        else if (p.outcome === 'lost') bg = '#c23934';
+        else bg = rt.color;
+      }
+      return `<td style="text-align:center;background:${bg};color:${fg};font-weight:${weight};padding:8px 6px;border:1px solid #e5e5e5;min-width:64px">
+        <div style="font-size:11px;line-height:1.2">${p.name}</div>
+        <div style="font-size:14px;margin-top:2px">${n || '–'}</div>
+        <div style="font-size:9px;opacity:0.8">${p.probability}%</div>
+      </td>`;
+    }).join('');
+    return `
+      <div style="margin-bottom:14px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+          ${rtBadge(rtId)}
+          <span class="muted">${rt.description}</span>
+          <span class="muted" style="margin-left:auto">全 ${oppsInRt.length} 件</span>
+        </div>
+        <table style="width:100%;border-collapse:collapse"><tbody><tr>${cells}</tr></tbody></table>
+      </div>`;
+  }).join('');
+  document.getElementById('rt-heatmaps').innerHTML = rtHeatmapsHTML;
+</script>
+</body>
+</html>

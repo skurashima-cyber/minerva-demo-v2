@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Minerva Demo v2 - ブランド別パイプライン</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="sf-header">
+  <a href="index.html" class="logo">⚡ Minerva CRM<span class="badge-v2">v2</span></a>
+  <nav>
+    <a href="index.html">ホーム</a>
+    <a href="accounts.html">取引先一覧</a>
+    <a href="pipeline.html" class="active">ブランド別パイプライン</a>
+    <a href="screen_list.html">設計メモ</a>
+  </nav>
+</header>
+
+<div class="sf-page">
+  <div class="page-header">
+    <div>
+      <div class="page-title">🚀 ブランド別パイプライン</div>
+      <div class="page-subtitle">ブランド × フェーズで抽出（例：「Minerva：新規会員登録済み」のみ）</div>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <label>Record Type<br><small>（ブランド）</small></label>
+    <select id="filter-brand">
+      <option value="">すべて（RT統合表示）</option>
+    </select>
+    <label>区分</label>
+    <select id="filter-type">
+      <option value="">すべて</option>
+      <option value="B2C-個人">B2C-個人</option>
+      <option value="B2B-サロン">B2B-サロン</option>
+      <option value="B2B-代理店">B2B-代理店</option>
+    </select>
+    <label>ランク</label>
+    <select id="filter-rank">
+      <option value="">すべて</option>
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+  </div>
+
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">📈 フェーズ別カンバン（Record Typeの Sales Process に従う）</span></div>
+    <div class="sf-card-body">
+      <div id="pipeline-banner"></div>
+      <div class="pipeline-grid" id="pipeline"></div>
+    </div>
+  </div>
+
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">📋 商談リスト（フィルタ反映）</span></div>
+    <div class="sf-card-body" style="padding:0">
+      <table class="sf-table" id="opp-list"></table>
+    </div>
+  </div>
+</div>
+
+<button class="reset-btn" onclick="resetData(); location.reload();">🔄 データリセット</button>
+
+<script src="data.js"></script>
+<script>
+  const data = getData();
+
+  // RecordType フィルタ初期化（=ブランド）
+  const brandSel = document.getElementById('filter-brand');
+  Object.entries(RECORD_TYPES).forEach(([rtId, rt]) => {
+    const opt = document.createElement('option');
+    opt.value = rt.brand;
+    opt.textContent = rt.label;
+    brandSel.appendChild(opt);
+  });
+
+  function getFilteredOpps() {
+    const fb = document.getElementById('filter-brand').value;
+    const ft = document.getElementById('filter-type').value;
+    const fr = document.getElementById('filter-rank').value;
+
+    return data.opportunities.filter(o => {
+      if (fb && o.brand !== fb) return false;
+      const acc = getAccount(o.accountId);
+      if (ft && acc.type !== ft) return false;
+      if (fr && acc.rank !== fr) return false;
+      return true;
+    });
+  }
+
+  function render() {
+    const opps = getFilteredOpps();
+
+    // 選択中Record TypeのSales Process を採用、未選択時は全RT統合
+    const selectedBrand = document.getElementById('filter-brand').value;
+    const selectedRtId = selectedBrand ? brandToRecordTypeId(selectedBrand) : null;
+    const selectedRt = selectedRtId ? RECORD_TYPES[selectedRtId] : null;
+    const columnsPhases = selectedRt ? selectedRt.salesProcess : PHASES;
+    const rtColor = selectedRt ? selectedRt.color : '#0176d3';
+
+    // 選択中RTのSales Process説明バナー
+    const rtBanner = selectedRt
+      ? `<div class="highlight-box info" style="margin-bottom:12px">
+           <div class="label">Record Type: ${selectedRt.label}</div>
+           <div style="margin-top:4px;font-size:12px">
+             ${selectedRt.description}<br>
+             <b>Sales Process</b>：${selectedRt.salesProcess.map(p => `${p.name}(${p.probability}%)`).join(' → ')}
+           </div>
+         </div>`
+      : `<div class="muted" style="margin-bottom:8px;font-size:12px">
+           ※ Record Typeを選ぶと、そのRT固有の Sales Process（フェーズ＋確度）がカラムに反映されます。
+         </div>`;
+
+    document.getElementById('pipeline-banner').innerHTML = rtBanner;
+    document.getElementById('pipeline').style.gridTemplateColumns = `repeat(${columnsPhases.length}, minmax(120px, 1fr))`;
+
+    // カンバン
+    const html = columnsPhases.map(p => {
+      const myOpps = opps.filter(o => o.phase === p.name &&
+        (selectedRtId ? o.recordTypeId === selectedRtId : true));
+      const cardsHTML = myOpps.map(o => {
+        const acc = getAccount(o.accountId);
+        const rt = RECORD_TYPES[o.recordTypeId];
+        return `<div class="pipeline-card" style="border-left-color:${(rt||{}).color || BRANDS[o.brand].color}">
+          <div class="pc-acc"><a href="account.html?id=${acc.id}">${acc.name}</a></div>
+          <div class="pc-meta">${o.brand} ｜ ${fmtYen(o.amount)} ｜ ${rankBadge(acc.rank)}</div>
+        </div>`;
+      }).join('');
+      // ヘッダ色：受注=緑、失注=赤、open=RT色
+      const headerBg = p.outcome === 'won'  ? '#2e844a'
+                     : p.outcome === 'lost' ? '#c23934'
+                     : (p.color || rtColor);
+      return `<div class="pipeline-col">
+        <div class="pipeline-col-header" style="background:${headerBg}">${p.name}<br><small>${myOpps.length}件 / ${p.probability}%</small></div>
+        ${cardsHTML || '<div class="muted" style="text-align:center;font-size:11px;padding:8px">—</div>'}
+      </div>`;
+    }).join('');
+    document.getElementById('pipeline').innerHTML = html;
+
+    // リスト
+    const listHTML = opps.length === 0
+      ? '<tbody><tr><td><div class="empty-state">該当なし</div></td></tr></tbody>'
+      : `
+        <thead>
+          <tr><th>取引先</th><th>区分</th><th>ランク</th><th>Record Type</th><th>フェーズ</th><th>金額</th><th>次アクション</th></tr>
+        </thead>
+        <tbody>
+          ${opps.map(o => {
+            const acc = getAccount(o.accountId);
+            return `<tr>
+              <td><a href="account.html?id=${acc.id}">${acc.name}</a></td>
+              <td>${typeBadge(acc.type)}</td>
+              <td>${rankBadge(acc.rank)}</td>
+              <td>${brandBadge(o.brand)}</td>
+              <td>${phaseBadge(o.phase)}</td>
+              <td class="amount">${fmtYen(o.amount)}</td>
+              <td style="font-size:12px">${o.nextActionNote}<br><span class="muted">${formatDate(o.nextActionAt)}</span></td>
+            </tr>`;
+          }).join('')}
+        </tbody>`;
+    document.getElementById('opp-list').innerHTML = listHTML;
+  }
+
+  ['filter-brand','filter-type','filter-rank'].forEach(id =>
+    document.getElementById(id).addEventListener('change', render));
+  render();
+</script>
+</body>
+</html>

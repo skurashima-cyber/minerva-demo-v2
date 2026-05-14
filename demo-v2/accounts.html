@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Minerva Demo v2 - 取引先一覧</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="sf-header">
+  <a href="index.html" class="logo">⚡ Minerva CRM<span class="badge-v2">v2</span></a>
+  <nav>
+    <a href="index.html">ホーム</a>
+    <a href="accounts.html" class="active">取引先一覧</a>
+    <a href="pipeline.html">ブランド別パイプライン</a>
+    <a href="screen_list.html">設計メモ</a>
+  </nav>
+</header>
+
+<div class="sf-page">
+  <div class="page-header">
+    <div>
+      <div class="page-title">🏢 取引先一覧</div>
+      <div class="page-subtitle">B2C個人 / B2Bサロン / B2B代理店 を一元管理（メアド名寄せ）</div>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <label>区分</label>
+    <select id="filter-type">
+      <option value="">すべて</option>
+      <option value="B2C-個人">B2C-個人</option>
+      <option value="B2B-サロン">B2B-サロン</option>
+      <option value="B2B-代理店">B2B-代理店</option>
+    </select>
+    <label>ランク</label>
+    <select id="filter-rank">
+      <option value="">すべて</option>
+      <option value="A">A</option>
+      <option value="B">B</option>
+      <option value="C">C</option>
+      <option value="D">D</option>
+    </select>
+    <label>流入経路</label>
+    <input type="text" id="filter-channel" placeholder="例：展示会">
+  </div>
+
+  <div class="sf-card">
+    <div class="sf-card-body" style="padding:0">
+      <table class="sf-table" id="acc-table"></table>
+    </div>
+  </div>
+</div>
+
+<button class="reset-btn" onclick="resetData(); location.reload();">🔄 データリセット</button>
+
+<script src="data.js"></script>
+<script>
+  const data = getData();
+
+  function render() {
+    const ft = document.getElementById('filter-type').value;
+    const fr = document.getElementById('filter-rank').value;
+    const fc = document.getElementById('filter-channel').value;
+
+    const list = data.accounts.filter(a => {
+      if (ft && a.type !== ft) return false;
+      if (fr && a.rank !== fr) return false;
+      if (fc && !a.acquisitionChannel.includes(fc)) return false;
+      return true;
+    });
+
+    document.getElementById('acc-table').innerHTML = `
+      <thead>
+        <tr>
+          <th>取引先名</th>
+          <th>区分</th>
+          <th>ランク</th>
+          <th>メール（識別キー）</th>
+          <th>流入経路</th>
+          <th>進行中商談 / Record Type</th>
+          <th>購入実績</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${list.map(a => {
+          const opps = getOpportunitiesForAccount(a.id);
+          const openOpps = opps.filter(o => phaseInfo(o.phase).stage !== 'closed');
+          const purs = getPurchasesForAccount(a.id);
+          const dupes = findDuplicatesByEmail(a.email, a.id);
+          const dupeMark = dupes.length > 0
+            ? `<span title="${dupes.map(d=>d.name).join(', ')}と重複疑い" style="color:#c23934;font-weight:700">⚠</span>` : '';
+          const rtList = [...new Set(opps.map(o => o.recordTypeId).filter(Boolean))]
+            .map(rtId => rtBadge(rtId)).join(' ');
+          return `<tr>
+            <td><a href="account.html?id=${a.id}"><b>${a.name}</b></a><br><span class="muted">${a.ownerName !== '—' ? a.ownerName : ''}</span></td>
+            <td>${typeBadge(a.type)}</td>
+            <td>${rankBadge(a.rank)}</td>
+            <td>${dupeMark} ${a.email}</td>
+            <td style="font-size:12px">${a.acquisitionChannel}<br><span class="muted">${formatDateOnly(a.acquisitionDate)}</span></td>
+            <td>${openOpps.length}件<br>${rtList}</td>
+            <td>${purs.length}件</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    `;
+  }
+
+  ['filter-type','filter-rank','filter-channel'].forEach(id =>
+    document.getElementById(id).addEventListener('input', render));
+  render();
+</script>
+</body>
+</html>

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Minerva Demo v2 - 取引先詳細</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="sf-header">
+  <a href="index.html" class="logo">⚡ Minerva CRM<span class="badge-v2">v2</span></a>
+  <nav>
+    <a href="index.html">ホーム</a>
+    <a href="accounts.html">取引先一覧</a>
+    <a href="pipeline.html">ブランド別パイプライン</a>
+    <a href="screen_list.html">設計メモ</a>
+  </nav>
+</header>
+
+<div class="sf-page">
+  <div class="breadcrumb">
+    <a href="index.html">ホーム</a> ＞ <a href="accounts.html">取引先一覧</a> ＞ <span id="bc-name"></span>
+  </div>
+
+  <div id="header-area"></div>
+
+  <div id="dup-warning"></div>
+
+  <div class="sf-card">
+    <div class="sf-card-header">
+      <span class="sf-card-title">📇 取引先情報</span>
+    </div>
+    <div class="sf-card-body">
+      <div class="detail-grid" id="detail"></div>
+    </div>
+  </div>
+
+  <div class="sf-card">
+    <div class="sf-card-header">
+      <span class="sf-card-title">📋 ブランド別 商談 ＝ Opportunity Record Type</span>
+      <span class="muted">※ Record Type ごとに Sales Process（フェーズ＋確度）が異なる</span>
+    </div>
+    <div class="sf-card-body">
+      <div class="brand-tabs" id="brand-tabs"></div>
+      <div id="brand-content"></div>
+    </div>
+  </div>
+
+  <div class="sf-card">
+    <div class="sf-card-header">
+      <span class="sf-card-title">🛒 購入実績（商談と分離管理）</span>
+      <span class="muted">営業を経ない購入もここに記録</span>
+    </div>
+    <div class="sf-card-body" style="padding:0">
+      <table class="sf-table" id="purchase-table"></table>
+    </div>
+  </div>
+</div>
+
+<button class="reset-btn" onclick="resetData(); location.reload();">🔄 データリセット</button>
+
+<script src="data.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const accId = params.get('id') || 'ACC-001';
+  const acc = getAccount(accId);
+
+  if (!acc) {
+    document.body.innerHTML = '<p style="padding:32px">取引先が見つかりません</p>';
+  } else {
+    document.title = `${acc.name} - Minerva Demo v2`;
+    document.getElementById('bc-name').textContent = acc.name;
+
+    // ヘッダー
+    document.getElementById('header-area').innerHTML = `
+      <div class="page-header">
+        <div>
+          <div class="page-title">${acc.name} ${rankBadge(acc.rank)}</div>
+          <div class="page-subtitle">${typeBadge(acc.type)} ｜ 流入：${acc.acquisitionChannel}（${formatDateOnly(acc.acquisitionDate)}）</div>
+        </div>
+      </div>
+    `;
+
+    // メアド重複警告
+    const dupes = findDuplicatesByEmail(acc.email, acc.id);
+    if (dupes.length > 0) {
+      document.getElementById('dup-warning').innerHTML = `
+        <div class="highlight-box danger">
+          <div class="label">⚠ メールアドレス重複検知</div>
+          <div style="margin-top:6px;font-size:13px">
+            同一メールアドレス <b>${acc.email}</b> を持つ取引先が ${dupes.length} 件あります：
+            ${dupes.map(d => `<a href="account.html?id=${d.id}">${d.name}</a>（${d.type}）`).join(' ／ ')}
+            <br><span class="muted">議事録方針：メアドを識別キーにする → 名寄せ要検討</span>
+          </div>
+        </div>`;
+    }
+
+    // 詳細
+    document.getElementById('detail').innerHTML = `
+      <div class="detail-item"><label>取引先ID</label><span>${acc.id}</span></div>
+      <div class="detail-item"><label>メールアドレス（識別キー）</label><span>${acc.email}</span></div>
+      <div class="detail-item"><label>電話番号</label><span>${acc.phone}</span></div>
+      <div class="detail-item"><label>担当者</label><span>${acc.ownerName}</span></div>
+      <div class="detail-item"><label>所在地</label><span>${acc.address}</span></div>
+      <div class="detail-item"><label>区分</label><span>${typeBadge(acc.type)}</span></div>
+      <div class="detail-item"><label>ランク</label><span>${rankBadge(acc.rank)}</span></div>
+      <div class="detail-item"><label>流入経路</label><span>${acc.acquisitionChannel}</span></div>
+      <div class="detail-item"><label>獲得日</label><span>${formatDateOnly(acc.acquisitionDate)}</span></div>
+      <div class="detail-item" style="grid-column:span 3"><label>メモ</label><span>${acc.memo}</span></div>
+    `;
+
+    // ブランドタブ
+    const opps = getOpportunitiesForAccount(acc.id);
+    const brandNames = Object.keys(BRANDS);
+
+    const tabsHTML = brandNames.map((b, i) => {
+      const count = opps.filter(o => o.brand === b).length;
+      return `<div class="brand-tab ${i === 0 ? 'active' : ''}" data-brand="${b}">
+        ${brandBadge(b)} <span class="tab-count" style="background:${BRANDS[b].color}">${count}</span>
+      </div>`;
+    }).join('');
+    document.getElementById('brand-tabs').innerHTML = tabsHTML;
+
+    function renderBrand(brand) {
+      const myOpps = opps.filter(o => o.brand === brand);
+      if (myOpps.length === 0) {
+        document.getElementById('brand-content').innerHTML = `
+          <div class="empty-state">
+            ${brand} はまだ商談がありません。<br>
+            <button class="btn btn-primary btn-sm" style="margin-top:8px">＋ ${brand} 商談を作成</button>
+          </div>`;
+        return;
+      }
+
+      const html = myOpps.map(o => {
+        const rt = getRecordType(o.recordTypeId);
+        const phasesInRt = rt ? rt.salesProcess : PHASES;
+        const pi = rtPhaseInfo(o.recordTypeId, o.phase);
+        // フェーズ進捗バー（このRTの Sales Process に従う）
+        const phaseBar = phasesInRt.map(p => {
+          let cls = '';
+          if (p.name === o.phase) {
+            cls = p.outcome === 'won'  ? 'closed-won'
+                : p.outcome === 'lost' ? 'closed-lost'
+                : 'active';
+          } else {
+            const myIdx = phasesInRt.findIndex(x => x.name === o.phase);
+            const pIdx  = phasesInRt.findIndex(x => x.name === p.name);
+            const myP = phasesInRt[myIdx];
+            if (myP && myP.outcome !== 'lost' && pIdx < myIdx) cls = 'done';
+          }
+          const lbl = p.name.length > 6 ? p.name.substring(0,6) : p.name;
+          return `<div class="phase-step ${cls}" title="${p.name} (${p.probability}%)">${lbl}</div>`;
+        }).join('');
+
+        return `
+          <div class="sf-card" style="margin:12px 0;border-left:4px solid ${BRANDS[brand].color}">
+            <div class="sf-card-header">
+              <div>
+                <span class="sf-card-title">${brandBadge(brand)} ${rtBadge(o.recordTypeId)} ${o.id}</span>
+                <span style="font-size:12px;color:#706e6b;margin-left:8px">作成日 ${formatDateOnly(o.createdAt)} ｜ 最終活動 ${formatDateOnly(o.lastActivityAt)}</span>
+              </div>
+              <div>${phaseBadge(o.phase)} <span class="muted">確度 ${pi.probability}%</span></div>
+            </div>
+            <div class="sf-card-body">
+              <div class="phase-bar">${phaseBar}</div>
+              <div class="detail-grid" style="margin-top:12px">
+                <div class="detail-item"><label>金額</label><span class="amount">${fmtYen(o.amount)}</span></div>
+                <div class="detail-item"><label>次アクション</label><span>${o.nextActionNote}</span></div>
+                <div class="detail-item"><label>次アクション日時</label><span>${formatDate(o.nextActionAt)}</span></div>
+                <div class="detail-item" style="grid-column:span 3"><label>メモ</label><span>${o.memo}</span></div>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+
+      document.getElementById('brand-content').innerHTML = html;
+    }
+
+    renderBrand(brandNames[0]);
+    document.querySelectorAll('.brand-tab').forEach(t => {
+      t.addEventListener('click', () => {
+        document.querySelectorAll('.brand-tab').forEach(x => x.classList.remove('active'));
+        t.classList.add('active');
+        renderBrand(t.dataset.brand);
+      });
+    });
+
+    // 購入実績
+    const purs = getPurchasesForAccount(acc.id);
+    if (purs.length === 0) {
+      document.getElementById('purchase-table').innerHTML = '<tbody><tr><td><div class="empty-state">購入実績なし</div></td></tr></tbody>';
+    } else {
+      document.getElementById('purchase-table').innerHTML = `
+        <thead>
+          <tr><th>購入日</th><th>ブランド</th><th>商品</th><th>金額</th><th>チャネル</th><th>商談紐付け</th></tr>
+        </thead>
+        <tbody>
+          ${purs.map(p => `<tr>
+            <td>${formatDateOnly(p.purchasedAt)}</td>
+            <td>${brandBadge(p.brand)}</td>
+            <td>${p.product}</td>
+            <td class="amount">${fmtYen(p.amount)}</td>
+            <td>${p.channel}</td>
+            <td>${p.opportunityId ? p.opportunityId : '<span class="muted">営業外</span>'}</td>
+          </tr>`).join('')}
+        </tbody>
+      `;
+    }
+  }
+</script>
+</body>
+</html>

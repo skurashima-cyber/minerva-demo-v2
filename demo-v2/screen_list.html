@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Minerva Demo v2 - 設計メモ</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .design-table { width: 100%; border-collapse: collapse; }
+    .design-table th { background: #16325c; color: #fff; padding: 8px 12px; text-align: left; font-size: 12px; }
+    .design-table td { padding: 10px 12px; border-bottom: 1px solid #e5e5e5; font-size: 13px; vertical-align: top; }
+    .design-table tr:nth-child(even) td { background: #fafafa; }
+    .compare-table { width:100%;border-collapse:collapse; }
+    .compare-table th { background:#f0f0f0;font-size:11px;padding:8px;border:1px solid #e5e5e5;text-transform:uppercase;color:#706e6b }
+    .compare-table td { padding:10px 12px;border:1px solid #e5e5e5;font-size:13px;vertical-align:top }
+    .compare-table .old { background:#fef0f0 }
+    .compare-table .new { background:#f0fdf4 }
+  </style>
+</head>
+<body>
+<header class="sf-header">
+  <a href="index.html" class="logo">⚡ Minerva CRM<span class="badge-v2">v2</span></a>
+  <nav>
+    <a href="index.html">ホーム</a>
+    <a href="accounts.html">取引先一覧</a>
+    <a href="pipeline.html">ブランド別パイプライン</a>
+    <a href="screen_list.html" class="active">設計メモ</a>
+  </nav>
+</header>
+
+<div class="sf-page">
+  <div class="page-header">
+    <div>
+      <div class="page-title">📐 v2 設計メモ</div>
+      <div class="page-subtitle">2026-05-13 議事録「リード廃止／ブランド別商談一元管理」を反映</div>
+    </div>
+  </div>
+
+  <div class="highlight-box">
+    <div class="label">⚠ 旧設計との差分</div>
+    <div style="margin-top:6px;font-size:13px;line-height:1.7">
+      <b>旧</b>：Lead（リード状況：未コンタクト/アプローチ/見込み/今いそ/NG）→ Opportunity（商談フェーズ）→ Account<br>
+      <b>新</b>：<b>Account（取引先）に統一</b>。1取引先に Opportunity をブランド別に持ち、Opportunity 内に「リードフェーズ＋相談フェーズ＋商談フェーズ」を一直線で持つ。
+    </div>
+  </div>
+
+  <!-- 旧 vs 新 -->
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">🔄 オブジェクト設計の変更</span></div>
+    <div class="sf-card-body">
+      <table class="compare-table">
+        <thead>
+          <tr><th style="width:20%">論点</th><th style="width:40%">旧（廃止）</th><th style="width:40%">新（採用）</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>顧客の入り口</td>
+            <td class="old">Leadオブジェクトで管理。営業判断後Opportunityへ変換</td>
+            <td class="new">最初からAccount＋ブランド別Opportunity。「新規会員登録済み」もOpportunityのフェーズ</td>
+          </tr>
+          <tr>
+            <td>フェーズ管理</td>
+            <td class="old">Lead.Status と Opportunity.StageName が分断・全商談で共通の英語フェーズ</td>
+            <td class="new">Lead廃止。<b>Opportunity.StageName が Record Type毎に異なる</b>：B2C系（Minerva/FLOWNEE）は「未コンタクト→新規会員登録→相談→提案→購入→リピート」、B2B卸系（LHALA/LEMELLA）は「資料請求→（説明会）→商談→提案見積→受注→導入」</td>
+          </tr>
+          <tr>
+            <td>ブランド管理</td>
+            <td class="old">Brand__c フィールドで分類のみ・営業プロセスは全ブランド共通</td>
+            <td class="new"><b>Opportunity Record Type をブランド別に4種</b>（Minerva_Consumer / LHALA_Wholesale / LEMELLA_Wholesale / FLOWNEE_Consumer）。<b>各RTが独自のSales Process（フェーズ＋確度）</b>を持ち、フェーズPicklistとレイアウトが自動で切り替わる</td>
+          </tr>
+          <tr>
+            <td>名寄せ</td>
+            <td class="old">店舗名・代表者名・電話など複数キーで曖昧</td>
+            <td class="new"><b>メールアドレスを識別キー</b>として採用（議事録合意）。重複検知UI付き</td>
+          </tr>
+          <tr>
+            <td>購入実績</td>
+            <td class="old">Opportunity = 売上として商談と購入を混在</td>
+            <td class="new"><b>Purchase__c を分離</b>。営業を経ない購入（シークレットリンク等）も記録</td>
+          </tr>
+          <tr>
+            <td>展示会ランク</td>
+            <td class="old">なし</td>
+            <td class="new"><b>Account.Rank__c（A〜D）</b>を追加（議事録合意）</td>
+          </tr>
+          <tr>
+            <td>確度（%）</td>
+            <td class="old">英語フェーズ＋営業の主観</td>
+            <td class="new">日本語フェーズ統一、フェーズに確度を固定値で紐付け（属人性排除）</td>
+          </tr>
+          <tr>
+            <td>Elme連携</td>
+            <td class="old">CSV手動取り込み</td>
+            <td class="new">Elme→Sheets→Salesforce 自動連携。Salesforce IDで新規/更新自動判別</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Record Type 設計 -->
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">🎯 Opportunity Record Type ＝ ブランド別商談</span></div>
+    <div class="sf-card-body">
+      <p style="font-size:13px;margin-bottom:12px">
+        ブランドごとに営業プロセスが異なるため、<b>Opportunity に4つの Record Type</b> を定義し、それぞれ独自の <b>Sales Process（フェーズ＋確度）</b> を割り当てる。商談作成時に対象RTを選ぶことで、フェーズPicklist／レイアウト／確度が自動で切り替わる。
+      </p>
+      <div id="rt-cards"></div>
+    </div>
+  </div>
+
+  <!-- 画面遷移 -->
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">画面遷移フロー</span></div>
+    <div class="sf-card-body">
+      <div class="flow-diagram">
+        <div class="flow-box"><a href="index.html">🏠 ホーム<br><small>俯瞰ダッシュボード</small></a></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box"><a href="accounts.html">🏢 取引先一覧<br><small>区分/ランク/経路で絞込</small></a></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box"><a href="account.html?id=ACC-001">📇 取引先詳細<br><small>ブランド別商談タブ</small></a></div>
+      </div>
+      <div class="flow-diagram">
+        <div class="flow-box"><a href="index.html">🏠 ホーム</a></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box"><a href="pipeline.html">🚀 ブランド別パイプライン<br><small>ブランド×フェーズで抽出</small></a></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box"><a href="account.html?id=ACC-003">📇 取引先詳細</a></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- データモデル -->
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">📊 データモデル（v2）</span></div>
+    <div class="sf-card-body" style="padding:0">
+      <table class="design-table">
+        <thead>
+          <tr><th>オブジェクト</th><th>主な項目</th><th>役割</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Account</b>（取引先）</td>
+            <td>Name, Email（識別キー）, Phone, Type（B2C個人/B2Bサロン/B2B代理店）, Rank__c（A〜D）, AcquisitionChannel__c, AcquisitionDate__c</td>
+            <td>B2C個人もB2Bサロンも代理店も全てAccountとして統一管理</td>
+          </tr>
+          <tr>
+            <td><b>Opportunity</b>（ブランド別商談）</td>
+            <td>Brand__c, Phase（統合フェーズ：未コンタクト〜受注）, Amount, Probability, NextAction, Memo</td>
+            <td>1取引先につきブランド数分。リードフェーズも内包</td>
+          </tr>
+          <tr>
+            <td><b>Purchase__c</b>（購入実績）</td>
+            <td>Account, Brand, Product, Amount, Channel, PurchasedAt, Opportunity（任意リンク）</td>
+            <td>営業外購入を含む全購入。商談と分離</td>
+          </tr>
+          <tr>
+            <td><b>Campaign</b>（キャンペーン）</td>
+            <td>Name, Type, StartDate, EndDate, Members（Account経由）</td>
+            <td>シルクスキンピール企画、韓国展示会、Instagramキャンペーン等</td>
+          </tr>
+          <tr>
+            <td><b>Activity</b>（活動履歴）</td>
+            <td>Account, Type（電話/メール/LINE/SMS）, Memo, ActivityDate</td>
+            <td>いつ・誰が・どんな手法で・どうだったかを記録</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 議事録Action Items -->
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">✅ 議事録Next Steps（2026-05-13）</span></div>
+    <div class="sf-card-body" style="padding:0">
+      <table class="design-table">
+        <thead>
+          <tr><th style="width:20%">担当</th><th>タスク</th><th style="width:20%">本デモ反映</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Shunsuke</td><td>フェーズ項目を英語→日本語に修正</td><td>✅ 反映済み</td></tr>
+          <tr><td>Shunsuke</td><td>各フェーズの確度（%）を設定</td><td>✅ フェーズに紐付け済み</td></tr>
+          <tr><td>Shunsuke</td><td>顧客データ整理＋新運用設計の資料を今週中に共有</td><td>✅ 本デモ</td></tr>
+          <tr><td>Shunsuke</td><td>取引先にランク項目（A〜D）追加</td><td>✅ 反映済み</td></tr>
+          <tr><td>Shunsuke</td><td>連携シートに必要な関数を構築</td><td>⬜ 別途</td></tr>
+          <tr><td>Kotono</td><td>検討中フォロー運用の社内協議</td><td>⬜ 先方</td></tr>
+          <tr><td>Kotono</td><td>連携用スプレッドシート作成＆権限付与</td><td>⬜ 先方</td></tr>
+          <tr><td>Kotono</td><td>キャンペーン実施内容と顧客リスト抽出方法をSlack報告</td><td>⬜ 先方</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 未解決論点 -->
+  <div class="sf-card">
+    <div class="sf-card-header"><span class="sf-card-title">🟡 未解決論点（追議論）</span></div>
+    <div class="sf-card-body">
+      <ul style="line-height:1.8;font-size:13px;padding-left:24px">
+        <li><b>30日経過リードの自動フォロー</b>：頻度・条件は社内検討中（Kotonoさん回答待ち）</li>
+        <li><b>同店舗内オーナー/スタッフ別登録の名寄せ</b>：メアドが異なる場合の店舗紐付け方法</li>
+        <li><b>「相談」と「商談」のフェーズ移行ルール</b>：どこで線を引くか</li>
+        <li><b>B2C個人のAccount表現</b>：Person Account導入 or 通常Account＋擬似Contact</li>
+        <li><b>導入済み店舗数の集計方法</b>：取引先ベース or 商談の購入済みデータベース</li>
+        <li><b>RTの追加</b>：代理店専用RT（AgencyChannel）を別途定義するか、既存4RTで吸収するか</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script>
+  // Record Type 設計カードの描画
+  const rtCards = Object.entries(RECORD_TYPES).map(([rtId, rt]) => {
+    const phaseHtml = rt.salesProcess.map(p => {
+      const bg = p.outcome === 'won'  ? '#2e844a'
+               : p.outcome === 'lost' ? '#c23934'
+               : rt.color;
+      return `<span class="phase-step" style="background:${bg};color:#fff;border-radius:3px;padding:4px 8px;font-size:11px;margin:2px;display:inline-block">
+        ${p.name} <small style="opacity:0.85">${p.probability}%</small>
+      </span>`;
+    }).join(' ');
+    return `
+      <div style="border:1px solid #e5e5e5;border-left:5px solid ${rt.color};border-radius:6px;padding:14px;margin-bottom:12px;background:#fff">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <div>
+            <b style="font-size:15px;color:#181818">${rt.label}</b>
+            <code style="margin-left:8px;font-size:11px;background:#f4f4f4;padding:2px 6px;border-radius:3px;color:#706e6b">RecordTypeId: ${rtId}</code>
+          </div>
+          <div>${rt.targetTypes.map(t => `<span class="type-badge" style="background:#0176d3;color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;margin-left:4px">${t}</span>`).join('')}</div>
+        </div>
+        <div style="font-size:12px;color:#54698d;margin-bottom:8px">${rt.description}</div>
+        <div style="font-size:11px;color:#706e6b;font-weight:600;margin-bottom:4px">Sales Process（${rt.salesProcess.length}フェーズ）</div>
+        <div>${phaseHtml}</div>
+      </div>`;
+  }).join('');
+  document.getElementById('rt-cards').innerHTML = rtCards;
+</script>
+</body>
+</html>
